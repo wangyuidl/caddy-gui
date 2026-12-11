@@ -76,9 +76,20 @@ sign in, change it in Settings, then delete that file.
 
 ### Manual install from source
 
+Requires `git`, Go ≥ 1.22, Node ≥ 18, and `make` (or run the equivalent commands manually):
+
 ```bash
+git clone https://github.com/wangyuidl/caddy-gui.git
+cd caddy-gui
 make build        # frontend (web/dist) + Go binary -> ./caddy-gui
 sudo bash scripts/install.sh --binary ./caddy-gui
+```
+
+Without `make`, the build step is:
+
+```bash
+cd web && npm ci && npm run build && cd ..
+go build -trimpath -o caddy-gui .
 ```
 
 ### Updating / uninstalling
