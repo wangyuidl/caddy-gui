@@ -6,6 +6,20 @@ Coraza WAF per site, and view logs/status, all without day-to-day SSH work.
 
 One static Go binary (React UI embedded), one SQLite database, one systemd service.
 
+## Contents
+
+- [Features](#features)
+- [Architecture](#architecture)
+- [Quick install](#quick-install)
+- [First run](#first-run)
+- [Configuration](#configuration)
+- [Usage notes](#usage-notes)
+- [Security model](#security-model)
+- [Backup & restore](#backup--restore)
+- [Development](#development)
+- [Troubleshooting](#troubleshooting)
+- [Project layout](#project-layout)
+
 ## Features
 
 - **Virtual hosts** — CRUD domains, upstreams (with inline quick-edit in the list), TLS mode, response headers. Every save goes through `caddy validate` → backup → atomic write → `systemctl reload`, with automatic rollback on failure.
@@ -15,6 +29,7 @@ One static Go binary (React UI embedded), one SQLite database, one systemd servi
 - **Coraza WAF** — per-vhost toggle (Blocking/DetectionOnly) with OWASP CRS. Builds a custom Caddy binary with xcaddy as a background job (streaming logs), swaps it in with backup/rollback.
 - **Logs & status** — service health, version, plugin detection, journal tail (snapshot + live stream), per-vhost access logs.
 - **Admin domain** — let Caddy itself proxy the GUI over HTTPS with Basic Auth, so after bootstrap you never need SSH for routine work.
+- **One-command installer** — checksum-verified release install (or local binary), idempotent upgrades with binary backup, env-file configuration, and an auto-generated admin account on first install.
 
 ## Architecture
 
@@ -39,7 +54,7 @@ artifact. Nothing reaches the running Caddy without passing `caddy validate` fir
 Requires a systemd-based Linux server (x86_64/arm64) and root. Caddy itself is optional —
 the GUI can install it afterwards.
 
-**From a GitHub Release** (recommended, checksum-verified):
+**From a GitHub Release** (recommended once a release is published; checksum-verified):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wangyuidl/caddy-gui/main/scripts/install.sh \
@@ -86,10 +101,10 @@ sudo bash scripts/uninstall.sh [--purge]
    the installer and saved to `/var/lib/caddy-gui/admin-credentials.txt`, mode `0600`). Change
    the password after first login and delete that file. If no account was generated (e.g. the
    binary was installed manually), the first-run page lets you create it instead.
-3. Optional but recommended: in **Settings**, set an *admin domain* (e.g. `admin.example.com`,
+3. In **Service**, install Caddy if it isn't present yet, then create your first vhost.
+4. Optional but recommended: in **Settings**, set an *admin domain* (e.g. `admin.example.com`,
    DNS pointing at this server). Caddy will obtain TLS for it and proxy the GUI with an extra
    Basic Auth layer — afterwards no SSH tunnel is needed for routine work.
-4. In **Service**, install Caddy if it isn't present; then create your first vhost.
 
 ## Configuration
 
@@ -107,12 +122,15 @@ or environment variables.
 | `CADDY_GUI_LOG_DIR` | `/var/log/caddy` | Per-vhost access log directory |
 | `CADDY_GUI_CADDY_BIN` | `caddy` | Caddy binary name/path |
 
+Installer-only variable: `CADDY_GUI_ADMIN_USER` (default `admin`) sets the username of the
+auto-generated admin account; it is read by `scripts/install.sh`, not by the service.
+
 ## Usage notes
 
 - **TLS modes:** `Auto` needs a public domain resolving to this server with ports 80/443
   reachable. `Internal` issues certs from Caddy's local CA (ideal for LAN) — clients must
   trust that CA. `Off` is plain HTTP, useful for tests or behind another TLS terminator.
-  `_Custom_` renders `tls <cert> <key>` from the certificate holder.
+  `Custom` renders `tls <cert> <key>` from the certificate holder.
 - **Third-party certificates, e.g. Cloudflare Origin CA:** create the Origin Certificate in
   Cloudflare, paste cert + private key under **Certificates**, then set the vhost's TLS mode
   to Custom and pick it. Note an Origin CA cert is meant for the Cloudflare→origin leg
@@ -136,6 +154,28 @@ or environment variables.
 - Caddy's admin API stays on `localhost:2019`; the dashboard warns if the Caddyfile appears
   to expose it.
 
+## Backup & restore
+
+Everything stateful lives in three places — back these up (they contain password hashes and
+private keys, so protect the backup accordingly):
+
+```bash
+sudo tar czf caddy-gui-backup-$(date +%F).tar.gz \
+  /var/lib/caddy-gui/caddy-gui.db \
+  /var/lib/caddy-gui/certs \
+  /etc/caddy/Caddyfile \
+  /etc/caddy-gui/caddy-gui.env
+```
+
+Restore on a machine where Caddy GUI + Caddy are already installed:
+
+```bash
+sudo systemctl stop caddy-gui
+sudo tar xzf caddy-gui-backup-YYYY-MM-DD.tar.gz -C /
+sudo systemctl restart caddy-gui
+# then press "Re-apply config" on the Vhosts page (or: systemctl reload caddy)
+```
+
 ## Development
 
 Requirements: Go ≥ 1.22, Node ≥ 18.
@@ -154,6 +194,13 @@ Releases are built by [`.github/workflows/release.yml`](.github/workflows/releas
 version tags: pushing `v*` publishes `caddy-gui_linux_<arch>.tar.gz` assets plus a
 `checksums.txt` (the format `scripts/install.sh` verifies).
 
+### Cutting a release (maintainers)
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0   # CI builds amd64/arm64 tarballs + checksums.txt
+```
+
 ## Troubleshooting
 
 - **Service won't start:** `journalctl -u caddy-gui -n 50`. Most common causes: port already
@@ -167,6 +214,17 @@ version tags: pushing `v*` publishes `caddy-gui_linux_<arch>.tar.gz` assets plus
   or *Off* there.
 - **WAF build fails:** read the job log on the Service page; the previous binary stays
   active. Watch RAM on small instances (xcaddy linking can be memory-hungry).
+- **Lost the admin password (and deleted the credentials file):** as root, stop the service,
+  delete the user + sessions from the database, restart, and re-run the installer — it will
+  generate a fresh admin account. Back up the DB first (see [Backup & restore](#backup--restore));
+  vhosts/certificates in the DB are unaffected.
+
+  ```bash
+  sudo systemctl stop caddy-gui
+  sudo cp /var/lib/caddy-gui/caddy-gui.db /var/lib/caddy-gui/caddy-gui.db.bak
+  sudo python3 -c "import sqlite3; db='/var/lib/caddy-gui/caddy-gui.db'; c=sqlite3.connect(db); c.execute('DELETE FROM users'); c.execute('DELETE FROM sessions'); c.commit()"
+  sudo bash scripts/install.sh --binary /usr/local/bin/caddy-gui   # generates a new admin
+  ```
 
 ## Project layout
 
@@ -182,5 +240,4 @@ internal/api/            REST/SSE handlers, session + CSRF middleware
 web/                     React app (Vite) -> built into web/dist
 scripts/                 install.sh / uninstall.sh
 deploy/                  systemd unit + example env file
-docs/superpowers/specs/  design spec
 ```
