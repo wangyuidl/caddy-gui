@@ -11,11 +11,11 @@ web/dist/
 docs/
 
 # Runtime data (local dev)
-data/
+/data/
 *.db
-Caddyfile
-Caddyfile.bak.*
-Caddyfile.tmp
+/Caddyfile
+/Caddyfile.bak.*
+/Caddyfile.tmp
 
 # OS / editor noise
 .DS_Store
