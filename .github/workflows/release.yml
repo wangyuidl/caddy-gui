@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build frontend (embedded into the binary)
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build Linux binaries
+        run: |
+          set -e
+          VERSION="${GITHUB_REF_NAME}"
+          mkdir -p dist/pkg
+          for ARCH in amd64 arm64; do
+            STAGE="dist/stage-${ARCH}"
+            mkdir -p "$STAGE"
+            GOOS=linux GOARCH="$ARCH" CGO_ENABLED=0 \
+              go build -trimpath -ldflags="-s -w" -o "$STAGE/caddy-gui" .
+            tar -czf "dist/caddy-gui_linux_${ARCH}.tar.gz" -C "$STAGE" caddy-gui
+            rm -rf "$STAGE"
+          done
+          (cd dist && sha256sum caddy-gui_linux_*.tar.gz > checksums.txt)
+          ls -la dist
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/caddy-gui_linux_*.tar.gz
+            dist/checksums.txt

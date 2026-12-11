@@ -1,0 +1,21 @@
+[Unit]
+Description=Caddy GUI - web management for the local Caddy reverse proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Root is required for apt/systemctl and for writing /etc/caddy/Caddyfile.
+# The service only listens on the address in the env file (loopback by
+# default) and requires login — never expose it directly to the internet.
+User=root
+WorkingDirectory=/var/lib/caddy-gui
+EnvironmentFile=-/etc/caddy-gui/caddy-gui.env
+ExecStart=/usr/local/bin/caddy-gui
+Restart=on-failure
+RestartSec=3
+PrivateTmp=true
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

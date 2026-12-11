@@ -1,0 +1,23 @@
+# Build artifacts
+/caddy-gui
+/caddy-gui.exe
+*.exe
+
+# Frontend
+web/node_modules/
+web/dist/
+
+# Local planning/design documents
+docs/
+
+# Runtime data (local dev)
+data/
+*.db
+Caddyfile
+Caddyfile.bak.*
+Caddyfile.tmp
+
+# OS / editor noise
+.DS_Store
+.idea/
+.vscode/
