@@ -54,7 +54,10 @@ sudo bash scripts/install.sh --binary ./caddy-gui
 
 The installer is idempotent: it keeps a timestamped backup of the previous binary, creates
 `/etc/caddy-gui/caddy-gui.env` only if absent, installs the systemd unit, and health-checks
-the service before printing next steps.
+the service before printing next steps. On a fresh install it also **generates a random admin
+account** (username `admin`, override with `CADDY_GUI_ADMIN_USER`): the password is printed
+once during installation and stored root-only in `/var/lib/caddy-gui/admin-credentials.txt` —
+sign in, change it in Settings, then delete that file.
 
 ### Manual install from source
 
@@ -79,7 +82,10 @@ sudo bash scripts/uninstall.sh [--purge]
    ```bash
    ssh -L 8090:127.0.0.1:8090 root@your-server
    ```
-2. Open <http://127.0.0.1:8090> and create the admin account (possible exactly once).
+2. Open <http://127.0.0.1:8090> and sign in with the generated admin credentials (printed by
+   the installer and saved to `/var/lib/caddy-gui/admin-credentials.txt`, mode `0600`). Change
+   the password after first login and delete that file. If no account was generated (e.g. the
+   binary was installed manually), the first-run page lets you create it instead.
 3. Optional but recommended: in **Settings**, set an *admin domain* (e.g. `admin.example.com`,
    DNS pointing at this server). Caddy will obtain TLS for it and proxy the GUI with an extra
    Basic Auth layer — afterwards no SSH tunnel is needed for routine work.
