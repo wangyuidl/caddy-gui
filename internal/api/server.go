@@ -6,10 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"sync"
-	"time"
 
 	"caddy-gui/internal/config"
 	"caddy-gui/internal/jobs"
@@ -26,38 +23,20 @@ type Server struct {
 	Sys   *sysops.Sys
 	Jobs  *jobs.Manager
 
-	limiter *loginLimiter
-}
-
-type loginLimiter struct {
-	mu    sync.Mutex
-	tries map[string][]time.Time
-}
-
-func (l *loginLimiter) allow(ip string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	cutoff := time.Now().Add(-5 * time.Minute)
-	ts := l.tries[ip][:0]
-	for _, t := range l.tries[ip] {
-		if t.After(cutoff) {
-			ts = append(ts, t)
-		}
-	}
-	l.tries[ip] = ts
-	return len(ts) < 10
-}
-
-func (l *loginLimiter) record(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.tries[ip] = append(l.tries[ip], time.Now())
+	loginLimiter    *attemptLimiter
+	passwordLimiter *attemptLimiter
 }
 
 // NewServer creates a Server with all routes registered.
 func NewServer(cfg config.Config, st *store.Store, sys *sysops.Sys, jm *jobs.Manager) *Server {
-	s := &Server{Cfg: cfg, Store: st, Sys: sys, Jobs: jm, limiter: &loginLimiter{tries: map[string][]time.Time{}}}
-	return s
+	return &Server{
+		Cfg:             cfg,
+		Store:           st,
+		Sys:             sys,
+		Jobs:            jm,
+		loginLimiter:    newAttemptLimiter(rateLimitMaxFailures, rateLimitWindow, rateLimitMaxKeys),
+		passwordLimiter: newAttemptLimiter(rateLimitMaxFailures, rateLimitWindow, rateLimitMaxKeys),
+	}
 }
 
 // Handler returns the root HTTP handler.
@@ -172,14 +151,6 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, token 
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 	})
-}
-
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }
 
 // ---- response helpers ----

@@ -23,6 +23,22 @@ func CheckPassword(hash, pw string) bool {
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil
 }
 
+// dummyHash is compared against for unknown usernames so login failures take
+// the same bcrypt time regardless of whether the user exists.
+var dummyHash = func() []byte {
+	h, err := bcrypt.GenerateFromPassword([]byte("caddy-gui-dummy-password"), bcrypt.DefaultCost)
+	if err != nil {
+		panic(fmt.Sprintf("generate dummy bcrypt hash: %v", err))
+	}
+	return h
+}()
+
+// CheckDummyPassword performs a bcrypt comparison against a fixed non-matching
+// hash, equalizing timing for logins with unknown usernames.
+func CheckDummyPassword(pw string) {
+	_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(pw))
+}
+
 // NewToken returns a random hex token (used for sessions and CSRF).
 func NewToken() (string, error) {
 	buf := make([]byte, 32)

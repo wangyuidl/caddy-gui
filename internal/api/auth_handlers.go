@@ -58,9 +58,10 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r)
-	if !s.limiter.allow(ip) {
-		writeError(w, http.StatusTooManyRequests, "RATE_LIMIT", "too many login attempts, try again later")
+	const rateLimitMsg = "too many login attempts, try again later"
+	ipKey := "ip:" + clientIP(r)
+	if ok, wait := s.loginLimiter.check(ipKey); !ok {
+		writeRateLimited(w, wait, rateLimitMsg)
 		return
 	}
 	var req credentials
@@ -68,12 +69,26 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid JSON")
 		return
 	}
-	user, err := s.Store.GetUserByUsername(strings.TrimSpace(req.Username))
-	if err != nil || !auth.CheckPassword(user.PasswordHash, req.Password) {
-		s.limiter.record(ip)
+	username := strings.TrimSpace(req.Username)
+	userKey := "user:" + username
+	if ok, wait := s.loginLimiter.reserve(ipKey, userKey); !ok {
+		writeRateLimited(w, wait, rateLimitMsg)
+		return
+	}
+	user, err := s.Store.GetUserByUsername(username)
+	valid := false
+	if err != nil || user == nil {
+		// Run bcrypt anyway so unknown usernames take the same time as wrong passwords.
+		auth.CheckDummyPassword(req.Password)
+	} else {
+		valid = auth.CheckPassword(user.PasswordHash, req.Password)
+	}
+	if !valid {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "invalid username or password")
 		return
 	}
+	s.loginLimiter.reset(ipKey)
+	s.loginLimiter.reset(userKey)
 	s.startSession(w, r, user.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"username": user.Username})
 }
@@ -111,16 +126,33 @@ type changePasswordReq struct {
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) {
+	const rateLimitMsg = "too many password attempts, try again later"
 	user := userFrom(r.Context())
+	ipKey := "ip:" + clientIP(r)
+	userKey := "user:" + user.Username
+	if ok, wait := s.passwordLimiter.check(ipKey); !ok {
+		writeRateLimited(w, wait, rateLimitMsg)
+		return
+	}
+	if ok, wait := s.passwordLimiter.check(userKey); !ok {
+		writeRateLimited(w, wait, rateLimitMsg)
+		return
+	}
 	var req changePasswordReq
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid JSON")
+		return
+	}
+	if ok, wait := s.passwordLimiter.reserve(ipKey, userKey); !ok {
+		writeRateLimited(w, wait, rateLimitMsg)
 		return
 	}
 	if !auth.CheckPassword(user.PasswordHash, req.CurrentPassword) {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "current password is wrong")
 		return
 	}
+	s.passwordLimiter.reset(ipKey)
+	s.passwordLimiter.reset(userKey)
 	if len(req.NewPassword) < 8 {
 		writeError(w, http.StatusBadRequest, "VALIDATION", "new password must be at least 8 characters")
 		return
