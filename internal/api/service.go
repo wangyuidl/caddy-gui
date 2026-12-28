@@ -13,8 +13,62 @@ import (
 	"caddy-gui/internal/jobs"
 )
 
+const (
+	settingWAFReleaseVersion       = "waf_release_version"
+	settingWAFReleaseCaddyVersion  = "waf_release_caddy_version"
+	settingWAFReleaseCorazaVersion = "waf_release_coraza_version"
+)
+
 func (s *Server) serviceStatus(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"caddy": s.Sys.Detect(r.Context())})
+	det := s.Sys.Detect(r.Context())
+	resp := map[string]any{"caddy": det}
+	if det.HasCoraza {
+		settings, _ := s.Store.GetAllSettings()
+		if v := settings[settingWAFReleaseVersion]; v != "" {
+			resp["waf_release"] = map[string]string{
+				"version":        v,
+				"caddy_version":  settings[settingWAFReleaseCaddyVersion],
+				"coraza_version": settings[settingWAFReleaseCorazaVersion],
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) checkWAFUpdate(w http.ResponseWriter, r *http.Request) {
+	det := s.Sys.Detect(r.Context())
+	settings, _ := s.Store.GetAllSettings()
+	current := ""
+	if det.HasCoraza {
+		current = settings[settingWAFReleaseVersion]
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	latest, err := s.Sys.LatestWAFRelease(ctx)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "CHECK_WAF_UPDATE", err)
+		return
+	}
+	source := "none"
+	if det.HasCoraza {
+		if current != "" {
+			source = "release"
+		} else {
+			source = "custom"
+		}
+	}
+	repo, _ := s.Sys.ReleaseRepo()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"current":               current,
+		"latest":                latest.Tag,
+		"update_available":      current != "" && current != latest.Tag,
+		"installed":             det.Installed,
+		"has_coraza":            det.HasCoraza,
+		"source":                source,
+		"repo":                  repo,
+		"latest_caddy_version":  latest.CaddyVersion,
+		"latest_coraza_version": latest.CorazaVersion,
+	})
 }
 
 func (s *Server) checkUpdate(w http.ResponseWriter, r *http.Request) {
@@ -62,12 +116,22 @@ type upgradeReq struct {
 	Version string `json:"version"`
 }
 
+func (s *Server) clearWAFReleaseSettings() {
+	_ = s.Store.SetSetting(settingWAFReleaseVersion, "")
+	_ = s.Store.SetSetting(settingWAFReleaseCaddyVersion, "")
+	_ = s.Store.SetSetting(settingWAFReleaseCorazaVersion, "")
+}
+
 func (s *Server) upgradeCaddy(w http.ResponseWriter, r *http.Request) {
 	var req upgradeReq
 	_ = decodeJSON(r, &req)
 	ver := req.Version
 	s.startJob(w, "upgrade", func(ctx context.Context, log jobs.Logger) error {
-		return s.Sys.Upgrade(ctx, log, ver)
+		if err := s.Sys.Upgrade(ctx, log, ver); err != nil {
+			return err
+		}
+		s.clearWAFReleaseSettings()
+		return nil
 	})
 }
 
@@ -76,7 +140,37 @@ func (s *Server) buildWAF(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "UNSUPPORTED", "WAF build is only supported on Linux")
 		return
 	}
-	s.startJob(w, "build-waf", s.Sys.BuildWAF)
+	s.startJob(w, "build-waf", func(ctx context.Context, log jobs.Logger) error {
+		if err := s.Sys.BuildWAF(ctx, log); err != nil {
+			return err
+		}
+		s.clearWAFReleaseSettings()
+		return nil
+	})
+}
+
+type wafUpdateReq struct {
+	Version string `json:"version"`
+}
+
+func (s *Server) updateWAF(w http.ResponseWriter, r *http.Request) {
+	if runtime.GOOS != "linux" {
+		writeError(w, http.StatusBadRequest, "UNSUPPORTED", "WAF update is only supported on Linux")
+		return
+	}
+	var req wafUpdateReq
+	_ = decodeJSON(r, &req)
+	ver := strings.TrimSpace(req.Version)
+	s.startJob(w, "update-waf", func(ctx context.Context, log jobs.Logger) error {
+		rel, err := s.Sys.UpdateWAF(ctx, log, ver)
+		if err != nil {
+			return err
+		}
+		_ = s.Store.SetSetting(settingWAFReleaseVersion, rel.Tag)
+		_ = s.Store.SetSetting(settingWAFReleaseCaddyVersion, rel.CaddyVersion)
+		_ = s.Store.SetSetting(settingWAFReleaseCorazaVersion, rel.CorazaVersion)
+		return nil
+	})
 }
 
 func (s *Server) reloadCaddy(w http.ResponseWriter, r *http.Request) {

@@ -111,12 +111,19 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Generate combined checksums
+      - name: Generate combined checksums and WAF manifest
         run: |
           set -e
           cd dist
           sha256sum caddy-gui_linux_*.tar.gz caddy-waf_linux_*.tar.gz > checksums.txt
+          cat <<EOF > caddy-waf.json
+          {
+            "caddy_version": "${CADDY_VERSION}",
+            "coraza_version": "${CORAZA_CADDY_VERSION##*@}"
+          }
+          EOF
           cat checksums.txt
+          cat caddy-waf.json
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -126,3 +133,4 @@ jobs:
             dist/caddy-gui_linux_*.tar.gz
             dist/caddy-waf_linux_*.tar.gz
             dist/checksums.txt
+            dist/caddy-waf.json

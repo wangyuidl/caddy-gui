@@ -3,9 +3,9 @@
 #
 # Usage:
 #   sudo bash install.sh --binary ./caddy-gui            # from a local build
-#   sudo CADDY_GUI_REPO=owner/repo CADDY_GUI_VERSION=v0.1.0 bash install.sh
+#   sudo CADDY_GUI_REPO=owner/repo CADDY_GUI_VERSION=v1.0 bash install.sh
 #   curl -fsSL https://raw.githubusercontent.com/owner/repo/main/scripts/install.sh \
-#     | sudo CADDY_GUI_REPO=owner/repo CADDY_GUI_VERSION=v0.1.0 bash
+#     | sudo CADDY_GUI_REPO=owner/repo CADDY_GUI_VERSION=v1.0 bash
 #
 # The script is idempotent: re-running upgrades the binary in place
 # (keeping a timestamped backup) and preserves an existing env file.

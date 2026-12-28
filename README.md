@@ -58,7 +58,7 @@ the GUI can install it afterwards.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wangyuidl/caddy-gui/main/scripts/install.sh \
-  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v0.2.1 bash
+  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v1.0 bash
 ```
 
 **From a locally built binary:**
@@ -82,14 +82,19 @@ upgrade the Caddy binary with:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wangyuidl/caddy-gui/main/scripts/install-waf.sh \
-  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v0.2.1 bash
+  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v1.0 bash
 ```
 
 The script verifies `checksums.txt`, confirms the Coraza module, runs `caddy validate`
 against `/etc/caddy/Caddyfile`, backs up the previous binary, restarts Caddy, checks the
-admin API, and rolls back on failure. On a 1 CPU / 1GB RAM VPS prefer this over the
-in-GUI **Service → Build Caddy with Coraza WAF** job, which compiles Caddy with xcaddy
-locally and can saturate CPU/RAM.
+admin API, and rolls back on failure.
+
+The same download/verify/validate/rollback flow is available in the GUI: open **Service →
+Coraza WAF** and click **Install/Update prebuilt WAF binary** (with an optional release tag;
+empty uses the latest release). It verifies `checksums.txt`, installs over the active Caddy
+binary, and rolls back automatically on failure. On a 1 CPU / 1GB RAM VPS use this prebuilt
+flow instead of the in-GUI local xcaddy rebuild, which compiles Caddy + Coraza on the server
+and can saturate CPU/RAM.
 
 ### Manual install from source
 
@@ -149,6 +154,7 @@ or environment variables.
 | `CADDY_GUI_CERT_DIR` | `/var/lib/caddy-gui/certs` | Uploaded certificate/key files |
 | `CADDY_GUI_LOG_DIR` | `/var/log/caddy` | Per-vhost access log directory |
 | `CADDY_GUI_CADDY_BIN` | `caddy` | Caddy binary name/path |
+| `CADDY_GUI_REPO` | `wangyuidl/caddy-gui` | GitHub repo (`owner/repo`) whose releases supply the prebuilt WAF binary |
 
 Installer-only variable: `CADDY_GUI_ADMIN_USER` (default `admin`) sets the username of the
 auto-generated admin account; it is read by `scripts/install.sh`, not by the service.
@@ -164,8 +170,9 @@ auto-generated admin account; it is read by `scripts/install.sh`, not by the ser
   to Custom and pick it. Note an Origin CA cert is meant for the Cloudflare→origin leg
   (Full Strict); for direct browser-facing HTTPS use Let's Encrypt or a commercial cert.
 - **WAF:** stock Caddy has no Coraza. Enabling WAF on a vhost before the custom binary is
-  built stores the vhost but blocks applying; use **Service → Build Caddy with Coraza WAF**
-  first. Builds run as background jobs with live logs and take a few minutes on small VPSs.
+  installed stores the vhost but blocks applying; use **Service → Coraza WAF → Install/Update
+  prebuilt WAF binary** first (recommended). Rebuilding locally with xcaddy remains available
+  as a fallback; both run as background jobs with live logs and roll back on failure.
 - **Upstreams quick-edit:** the pencil-free way — click *Edit* in the Upstreams column of the
   vhost list to change targets inline (same validate/apply pipeline, `Esc` cancels).
 
@@ -220,16 +227,18 @@ make linux      # cross-compile ./caddy-gui-linux-amd64 (ARCH=arm64 supported)
 
 Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) on
 version tags: pushing `v*` publishes `caddy-gui_linux_<arch>.tar.gz`,
-`caddy-waf_linux_<arch>.tar.gz` (Caddy + Coraza WAF, versions pinned in the workflow) and a
-combined `checksums.txt` verified by both `scripts/install.sh` and `scripts/install-waf.sh`.
+`caddy-waf_linux_<arch>.tar.gz` (Caddy + Coraza WAF, versions pinned in the workflow),
+`caddy-waf.json` (manifest with the bundled Caddy/Coraza versions) and a combined
+`checksums.txt` verified by `scripts/install.sh`, `scripts/install-waf.sh` and the GUI's
+prebuilt WAF updater.
 The workflow can also be run manually (`workflow_dispatch`) to test-build the artifacts
 without publishing a release.
 
 ### Cutting a release (maintainers)
 
 ```bash
-git tag v0.2.1
-git push origin v0.2.1   # CI builds GUI + WAF tarballs (amd64/arm64) + checksums.txt
+git tag v1.0
+git push origin v1.0   # CI builds GUI + WAF tarballs (amd64/arm64) + checksums.txt
 ```
 
 ## Troubleshooting
@@ -245,8 +254,8 @@ git push origin v0.2.1   # CI builds GUI + WAF tarballs (amd64/arm64) + checksum
   or *Off* there.
 - **WAF build fails or the VPS becomes unresponsive:** read the job log on the Service
   page; the previous binary stays active. xcaddy linking is very CPU/RAM hungry — on a
-  1 CPU / 1GB RAM VPS use the prebuilt `scripts/install-waf.sh` release flow above
-  instead of building in the GUI.
+  1 CPU / 1GB RAM VPS use **Service → Coraza WAF → Install/Update prebuilt WAF binary**
+  (or `scripts/install-waf.sh`) instead of rebuilding locally in the GUI.
 - **Lost the admin password (and deleted the credentials file):** as root, stop the service,
   delete the user + sessions from the database, restart, and re-run the installer — it will
   generate a fresh admin account. Back up the DB first (see [Backup & restore](#backup--restore));

@@ -60,6 +60,7 @@ func main() {
 	flag.StringVar(&cfg.CaddyBin, "caddy-bin", cfg.CaddyBin, "caddy binary name or path")
 	flag.StringVar(&cfg.LogDir, "log-dir", cfg.LogDir, "per-vhost access log directory (empty disables log blocks)")
 	flag.StringVar(&cfg.CertDir, "cert-dir", cfg.CertDir, "directory for uploaded certificate/key files")
+	flag.StringVar(&cfg.ReleaseRepo, "release-repo", cfg.ReleaseRepo, "GitHub repo hosting caddy-gui releases (owner/repo)")
 	flag.BoolVar(&cfg.SkipValidate, "skip-validate", cfg.SkipValidate, "dev only: skip `caddy validate` when applying config")
 	flag.StringVar(&cfg.WebDir, "web-dir", cfg.WebDir, "dev only: serve frontend from this directory instead of the embedded build")
 	flag.Parse()

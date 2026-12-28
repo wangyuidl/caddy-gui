@@ -70,9 +70,11 @@ func (s *Server) Handler(static http.Handler) http.Handler {
 	mux.Handle("GET /api/status", s.requireAuth(http.HandlerFunc(s.status)))
 	mux.Handle("GET /api/service/status", s.requireAuth(http.HandlerFunc(s.serviceStatus)))
 	mux.Handle("GET /api/service/check-update", s.requireAuth(http.HandlerFunc(s.checkUpdate)))
+	mux.Handle("GET /api/service/check-waf-update", s.requireAuth(http.HandlerFunc(s.checkWAFUpdate)))
 	mux.Handle("POST /api/service/install", s.requireAuth(http.HandlerFunc(s.installCaddy)))
 	mux.Handle("POST /api/service/upgrade", s.requireAuth(http.HandlerFunc(s.upgradeCaddy)))
 	mux.Handle("POST /api/service/build-waf", s.requireAuth(http.HandlerFunc(s.buildWAF)))
+	mux.Handle("POST /api/service/update-waf", s.requireAuth(http.HandlerFunc(s.updateWAF)))
 	mux.Handle("POST /api/service/reload", s.requireAuth(http.HandlerFunc(s.reloadCaddy)))
 	mux.Handle("POST /api/service/restart", s.requireAuth(http.HandlerFunc(s.restartCaddy)))
 

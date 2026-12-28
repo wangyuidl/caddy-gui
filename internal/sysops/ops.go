@@ -338,28 +338,44 @@ func (s *Sys) BuildWAF(ctx context.Context, log jobs.Logger) error {
 	if target == "" {
 		target = "/usr/local/bin/caddy"
 	}
+	if err := s.installCaddyBinary(ctx, log, outBin, target); err != nil {
+		return err
+	}
+	log("Custom Caddy binary with Coraza WAF is active at " + target)
+	return nil
+}
+
+// installCaddyBinary backs up target, installs candidate (0755), restarts
+// Caddy via systemd and waits for the admin API, rolling back to the backup
+// if the restart or health check fails.
+func (s *Sys) installCaddyBinary(ctx context.Context, log jobs.Logger, candidate, target string) error {
 	bak := backupName(target)
+	backedUp := false
 	if _, err := os.Stat(target); err == nil {
 		if err := copyFile(target, bak); err != nil {
 			return fmt.Errorf("backup binary: %w", err)
 		}
+		backedUp = true
 		log("Backed up old binary to " + bak)
 	}
-	if err := s.bash(ctx, log, fmt.Sprintf("install -m 0755 %q %q", outBin, target)); err != nil {
+	if err := s.bash(ctx, log, fmt.Sprintf("install -m 0755 %q %q", candidate, target)); err != nil {
 		return fmt.Errorf("install new binary: %w", err)
+	}
+	rollback := func() {
+		if backedUp {
+			_ = copyFile(bak, target)
+			_ = s.Restart(ctx)
+		}
 	}
 	if _, ok := LookPath("systemctl"); ok {
 		if err := s.Restart(ctx); err != nil {
-			_ = copyFile(bak, target)
-			_ = s.Restart(ctx)
+			rollback()
 			return fmt.Errorf("restart with new binary failed (rolled back): %w", err)
 		}
 		if !s.WaitAdminAPI(10 * time.Second) {
-			_ = copyFile(bak, target)
-			_ = s.Restart(ctx)
+			rollback()
 			return fmt.Errorf("admin API did not come back with new binary (rolled back)")
 		}
 	}
-	log("Custom Caddy binary with Coraza WAF is active at " + target)
 	return nil
 }

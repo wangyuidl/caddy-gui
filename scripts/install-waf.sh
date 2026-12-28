@@ -4,9 +4,9 @@
 # the server, which can exhaust small VPS instances (e.g. 1 CPU / 1GB RAM).
 #
 # Usage:
-#   sudo CADDY_GUI_REPO=owner/repo CADDY_GUI_VERSION=v0.2.0 bash install-waf.sh
+#   sudo CADDY_GUI_REPO=owner/repo CADDY_GUI_VERSION=v1.0 bash install-waf.sh
 #   curl -fsSL https://raw.githubusercontent.com/owner/repo/main/scripts/install-waf.sh \
-#     | sudo CADDY_GUI_REPO=owner/repo CADDY_GUI_VERSION=v0.2.0 bash
+#     | sudo CADDY_GUI_REPO=owner/repo CADDY_GUI_VERSION=v1.0 bash
 #   sudo bash install-waf.sh --binary ./caddy
 set -euo pipefail
 

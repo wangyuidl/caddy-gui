@@ -15,6 +15,7 @@ type Config struct {
 	LogDir        string // per-vhost access log dir; empty disables log directive
 	CertDir       string // uploaded certificate/key files live here
 	AdminAPI      string // Caddy admin API base URL (localhost only)
+	ReleaseRepo   string // GitHub repo hosting caddy-gui releases (owner/repo)
 	SkipValidate  bool   // dev only: skip `caddy validate` during apply
 	WebDir        string // dev only: serve frontend from disk instead of embedded FS
 }
@@ -59,6 +60,7 @@ func Default() Config {
 		LogDir:        logDir,
 		CertDir:       certDir,
 		AdminAPI:      env("CADDY_GUI_ADMIN_API", "http://localhost:2019"),
+		ReleaseRepo:   env("CADDY_GUI_REPO", "wangyuidl/caddy-gui"),
 		SkipValidate:  os.Getenv("CADDY_GUI_SKIP_VALIDATE") == "1",
 		WebDir:        os.Getenv("CADDY_GUI_WEB_DIR"),
 	}
