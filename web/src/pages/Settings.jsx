@@ -3,9 +3,17 @@ import { api } from '../api';
 
 export default function Settings() {
   const [settings, setSettings] = useState({});
-  const [form, setForm] = useState({ tls_email: '', admin_domain: '', admin_basic_auth: true, trusted_proxies: '' });
+  const [autoUpdatedAt, setAutoUpdatedAt] = useState('');
+  const [form, setForm] = useState({
+    tls_email: '',
+    admin_domain: '',
+    admin_basic_auth: true,
+    trusted_proxies_manual: '',
+    trusted_proxies_auto: '',
+  });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [updatingProxies, setUpdatingProxies] = useState(false);
   const [pw, setPw] = useState({ current: '', next: '' });
 
   useEffect(() => {
@@ -13,11 +21,13 @@ export default function Settings() {
       .then((d) => {
         const s = d.settings || {};
         setSettings(s);
+        setAutoUpdatedAt(s.trusted_proxies_auto_updated_at || '');
         setForm({
           tls_email: s.tls_email || '',
           admin_domain: s.admin_domain || '',
           admin_basic_auth: s.admin_basic_auth !== '0',
-          trusted_proxies: s.trusted_proxies || '',
+          trusted_proxies_manual: s.trusted_proxies_manual || '',
+          trusted_proxies_auto: s.trusted_proxies_auto || '',
         });
       })
       .catch((e) => setError(e.message));
@@ -34,7 +44,8 @@ export default function Settings() {
           tls_email: form.tls_email,
           admin_domain: form.admin_domain,
           admin_basic_auth: form.admin_basic_auth,
-          trusted_proxies: form.trusted_proxies,
+          trusted_proxies_manual: form.trusted_proxies_manual,
+          trusted_proxies_auto: form.trusted_proxies_auto,
         },
       });
       setSettings(res.settings || {});
@@ -45,6 +56,28 @@ export default function Settings() {
       }
     } catch (err) {
       setError(err.message);
+    }
+  }
+
+  async function updateCloudflareProxies() {
+    setError('');
+    setNotice('');
+    setUpdatingProxies(true);
+    try {
+      const res = await api('/api/settings/trusted-proxies/update', { method: 'POST' });
+      const s = res.settings || {};
+      setSettings(s);
+      setForm((f) => ({ ...f, trusted_proxies_auto: s.trusted_proxies_auto || '' }));
+      setAutoUpdatedAt(s.trusted_proxies_auto_updated_at || '');
+      if (res.applied === false) {
+        setNotice(`Cloudflare proxies saved, but NOT applied:\n${res.apply_error || ''}`);
+      } else {
+        setNotice(`Updated ${res.count} Cloudflare IP ranges and applied.`);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUpdatingProxies(false);
     }
   }
 
@@ -83,19 +116,6 @@ export default function Settings() {
           <input type="text" value={form.tls_email} onChange={(e) => setForm({ ...form, tls_email: e.target.value })} placeholder="you@example.com" />
         </div>
         <div className="field">
-          <label>Trusted proxies (CIDR or IP, space/newline separated)</label>
-          <textarea
-            value={form.trusted_proxies}
-            onChange={(e) => setForm({ ...form, trusted_proxies: e.target.value })}
-            placeholder="173.245.48.0/20 103.21.244.0/22"
-            rows={3}
-          />
-          <div className="hint">
-            Global servers.trusted_proxies static list — Caddy trusts forwarded
-            headers from these sources (e.g. Cloudflare IP ranges) for the real client IP.
-          </div>
-        </div>
-        <div className="field">
           <label>GUI admin domain</label>
           <input type="text" value={form.admin_domain} onChange={(e) => setForm({ ...form, admin_domain: e.target.value })} placeholder="admin.example.com" />
           <div className="hint">
@@ -108,6 +128,43 @@ export default function Settings() {
           <input type="checkbox" checked={form.admin_basic_auth} onChange={(e) => setForm({ ...form, admin_basic_auth: e.target.checked })} />
           Also require Caddy Basic Auth (same username/password) on the admin domain
         </label>
+
+        <h2 className="mt">Trusted proxies</h2>
+        <p className="hint" style={{ marginTop: 0 }}>
+          Combined into the global <span className="mono">servers.trusted_proxies static</span> list
+          for the rendered Caddyfile. Duplicates are ignored.
+        </p>
+        <div className="field">
+          <label>Manual (CIDR or IP, space/newline separated)</label>
+          <textarea
+            value={form.trusted_proxies_manual}
+            onChange={(e) => setForm({ ...form, trusted_proxies_manual: e.target.value })}
+            placeholder="173.245.48.0/20 103.21.244.0/22"
+            rows={3}
+          />
+          <div className="hint">Always included in trusted_proxies. Edit freely and click Save settings.</div>
+        </div>
+        <div className="field">
+          <label>Auto — Cloudflare IP ranges (IPv4 + IPv6)</label>
+          <textarea
+            value={form.trusted_proxies_auto}
+            onChange={(e) => setForm({ ...form, trusted_proxies_auto: e.target.value })}
+            placeholder="2400:cb00::/32 2606:4700::/32 ..."
+            rows={6}
+          />
+          <div className="hint">
+            Fetched from <span className="mono">https://www.cloudflare.com/ips-v4/</span> and{' '}
+            <span className="mono">https://www.cloudflare.com/ips-v6/</span>. The button below overwrites
+            this list with the latest ranges and re-applies the Caddyfile.
+            {autoUpdatedAt ? ` Last updated: ${autoUpdatedAt}` : ' Not updated yet.'}
+          </div>
+          <div className="btn-row" style={{ marginTop: 8 }}>
+            <button className="btn" type="button" onClick={updateCloudflareProxies} disabled={updatingProxies}>
+              {updatingProxies ? 'Updating…' : 'Update from Cloudflare'}
+            </button>
+          </div>
+        </div>
+
         <div className="btn-row mt">
           <button className="btn primary" type="submit">Save settings</button>
         </div>

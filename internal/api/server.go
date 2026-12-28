@@ -85,6 +85,7 @@ func (s *Server) Handler(static http.Handler) http.Handler {
 
 	mux.Handle("GET /api/settings", s.requireAuth(http.HandlerFunc(s.getSettings)))
 	mux.Handle("PUT /api/settings", s.requireAuth(http.HandlerFunc(s.updateSettings)))
+	mux.Handle("POST /api/settings/trusted-proxies/update", s.requireAuth(http.HandlerFunc(s.updateTrustedProxiesFromCloudflare)))
 
 	mux.Handle("/", static)
 	return mux

@@ -57,7 +57,7 @@ func (s *Server) renderAndApply(ctx context.Context) error {
 		BindAddr:       s.Cfg.Addr,
 		AdminDomain:    settings["admin_domain"],
 		AdminBasicAuth: settings["admin_basic_auth"] != "0",
-		TrustedProxies: strings.Fields(settings["trusted_proxies"]),
+		TrustedProxies: effectiveTrustedProxies(settings["trusted_proxies_manual"], settings["trusted_proxies_auto"]),
 	}
 	if in.AdminDomain != "" {
 		if user, err := s.Store.FirstUser(); err == nil {

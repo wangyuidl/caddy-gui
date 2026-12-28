@@ -158,6 +158,13 @@ func Open(path string) (*Store, error) {
 	if err := ensureColumn(db, "vhosts", "proxy_headers_json", "TEXT NOT NULL DEFAULT '{}'"); err != nil {
 		return nil, fmt.Errorf("migrate proxy_headers_json column: %w", err)
 	}
+	// Move the legacy single trusted_proxies setting into the manual list.
+	if _, err := db.Exec("INSERT OR IGNORE INTO settings(key, value) SELECT 'trusted_proxies_manual', value FROM settings WHERE key = 'trusted_proxies'"); err != nil {
+		return nil, fmt.Errorf("migrate trusted_proxies setting: %w", err)
+	}
+	if _, err := db.Exec("DELETE FROM settings WHERE key = 'trusted_proxies'"); err != nil {
+		return nil, fmt.Errorf("migrate trusted_proxies setting: %w", err)
+	}
 	// Any job left "running" from a previous process was interrupted.
 	if _, err := db.Exec(`UPDATE jobs SET status='failed', error='interrupted by restart', finished_at=? WHERE status='running'`, now()); err != nil {
 		return nil, fmt.Errorf("reset stale jobs: %w", err)
