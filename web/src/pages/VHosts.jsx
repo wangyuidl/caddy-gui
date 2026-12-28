@@ -1,5 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+
+const VHOST_SORT_KEY = 'caddy-gui.vhosts.sort';
+const VHOST_SORT_MODES = ['default', 'domain-asc', 'domain-desc'];
+
+function loadSortMode() {
+  try {
+    const saved = localStorage.getItem(VHOST_SORT_KEY);
+    return VHOST_SORT_MODES.includes(saved) ? saved : 'default';
+  } catch {
+    return 'default';
+  }
+}
 
 const emptyForm = {
   name: '',
@@ -75,6 +87,29 @@ export default function VHosts() {
   const [upstreamEditId, setUpstreamEditId] = useState(null);
   const [upstreamDraft, setUpstreamDraft] = useState('');
   const [savingUpstream, setSavingUpstream] = useState(false);
+  const [sortMode, setSortMode] = useState(loadSortMode);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(VHOST_SORT_KEY, sortMode);
+    } catch {
+      // Ignore storage failures (e.g. private browsing); sorting still works.
+    }
+  }, [sortMode]);
+
+  const sortedVhosts = useMemo(() => {
+    if (sortMode === 'default') return vhosts;
+    const dir = sortMode === 'domain-desc' ? -1 : 1;
+    const keyOf = (v) => {
+      const domains = v.domains && v.domains.length ? v.domains.join(', ') : v.name || '';
+      return domains.toLocaleLowerCase();
+    };
+    return [...vhosts].sort((a, b) => {
+      const cmp = keyOf(a).localeCompare(keyOf(b), undefined, { numeric: true, sensitivity: 'base' });
+      if (cmp !== 0) return cmp * dir;
+      return a.id - b.id;
+    });
+  }, [vhosts, sortMode]);
 
   const load = useCallback(async () => {
     try {
@@ -329,6 +364,29 @@ export default function VHosts() {
       {error && <div className="alert error">{error}</div>}
       {notice && <div className="alert warn">{notice}</div>}
 
+      <div className="btn-row mb">
+        <label htmlFor="vhost-sort" className="muted" style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          Sort
+        </label>
+        <select
+          id="vhost-sort"
+          value={sortMode}
+          onChange={(e) => setSortMode(e.target.value)}
+          style={{
+            background: 'var(--bg)',
+            border: '1px solid var(--border)',
+            borderRadius: 6,
+            color: 'var(--text)',
+            padding: '7px 10px',
+            fontSize: 13,
+          }}
+        >
+          <option value="default">Default (ID)</option>
+          <option value="domain-asc">Domain A–Z</option>
+          <option value="domain-desc">Domain Z–A</option>
+        </select>
+      </div>
+
       <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
         <table>
           <thead>
@@ -342,7 +400,7 @@ export default function VHosts() {
             </tr>
           </thead>
           <tbody>
-            {vhosts.map((v) => (
+            {sortedVhosts.map((v) => (
               <tr key={v.id}>
                 <td>
                   <div className="mono">{(v.domains || []).join(', ')}</div>
