@@ -20,6 +20,7 @@ type Input struct {
 	AdminUser      string                       // basic_auth username for the admin vhost
 	AdminHash      string                       // bcrypt hash for the admin vhost basic_auth
 	AdminBasicAuth bool                         // render basic_auth on the admin vhost
+	TrustedProxies []string                     // global servers.trusted_proxies static list
 	Certs          map[int64]*store.Certificate // by ID, for tls_mode=custom vhosts
 }
 
@@ -45,6 +46,11 @@ func Render(in Input) string {
 	}
 	if anyWAF {
 		b.WriteString("\torder coraza_waf first\n")
+	}
+	if len(in.TrustedProxies) > 0 {
+		b.WriteString("\tservers {\n")
+		fmt.Fprintf(&b, "\t\ttrusted_proxies static %s\n", strings.Join(in.TrustedProxies, " "))
+		b.WriteString("\t}\n")
 	}
 	b.WriteString("}\n\n")
 
@@ -113,7 +119,20 @@ func renderVHost(b *strings.Builder, in Input, v *store.VHost) {
 		b.WriteString("\t}\n")
 	}
 
-	fmt.Fprintf(b, "\treverse_proxy %s\n", strings.Join(v.Upstreams, " "))
+	if len(v.ProxyHeaders) > 0 {
+		keys := make([]string, 0, len(v.ProxyHeaders))
+		for k := range v.ProxyHeaders {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		fmt.Fprintf(b, "\treverse_proxy %s {\n", strings.Join(v.Upstreams, " "))
+		for _, k := range keys {
+			fmt.Fprintf(b, "\t\theader_up %s %s\n", k, v.ProxyHeaders[k])
+		}
+		b.WriteString("\t}\n")
+	} else {
+		fmt.Fprintf(b, "\treverse_proxy %s\n", strings.Join(v.Upstreams, " "))
+	}
 
 	if in.LogDir != "" && len(v.Domains) > 0 {
 		name := strings.ReplaceAll(v.Domains[0], "*", "wildcard")

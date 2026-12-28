@@ -3,7 +3,7 @@ import { api } from '../api';
 
 export default function Settings() {
   const [settings, setSettings] = useState({});
-  const [form, setForm] = useState({ tls_email: '', admin_domain: '', admin_basic_auth: true });
+  const [form, setForm] = useState({ tls_email: '', admin_domain: '', admin_basic_auth: true, trusted_proxies: '' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [pw, setPw] = useState({ current: '', next: '' });
@@ -17,6 +17,7 @@ export default function Settings() {
           tls_email: s.tls_email || '',
           admin_domain: s.admin_domain || '',
           admin_basic_auth: s.admin_basic_auth !== '0',
+          trusted_proxies: s.trusted_proxies || '',
         });
       })
       .catch((e) => setError(e.message));
@@ -33,6 +34,7 @@ export default function Settings() {
           tls_email: form.tls_email,
           admin_domain: form.admin_domain,
           admin_basic_auth: form.admin_basic_auth,
+          trusted_proxies: form.trusted_proxies,
         },
       });
       setSettings(res.settings || {});
@@ -79,6 +81,19 @@ export default function Settings() {
         <div className="field">
           <label>TLS email (Let&apos;s Encrypt contact)</label>
           <input type="text" value={form.tls_email} onChange={(e) => setForm({ ...form, tls_email: e.target.value })} placeholder="you@example.com" />
+        </div>
+        <div className="field">
+          <label>Trusted proxies (CIDR or IP, space/newline separated)</label>
+          <textarea
+            value={form.trusted_proxies}
+            onChange={(e) => setForm({ ...form, trusted_proxies: e.target.value })}
+            placeholder="173.245.48.0/20 103.21.244.0/22"
+            rows={3}
+          />
+          <div className="hint">
+            Global servers.trusted_proxies static list — Caddy trusts forwarded
+            headers from these sources (e.g. Cloudflare IP ranges) for the real client IP.
+          </div>
         </div>
         <div className="field">
           <label>GUI admin domain</label>

@@ -31,20 +31,21 @@ type Certificate struct {
 
 // VHost is one reverse-proxy site managed by the GUI.
 type VHost struct {
-	ID         int64             `json:"id"`
-	Name       string            `json:"name"`
-	Domains    []string          `json:"domains"`
-	Upstreams  []string          `json:"upstreams"`
-	TLSMode    string            `json:"tls_mode"` // auto | internal | off | custom
-	CertID     *int64            `json:"cert_id,omitempty"`
-	Enabled    bool              `json:"enabled"`
-	WAFEnabled bool              `json:"waf_enabled"`
-	WAFMode    string            `json:"waf_mode"` // blocking | detection
-	Headers    map[string]string `json:"headers"`
-	Notes      string            `json:"notes"`
-	SortOrder  int               `json:"sort_order"`
-	CreatedAt  string            `json:"created_at"`
-	UpdatedAt  string            `json:"updated_at"`
+	ID           int64             `json:"id"`
+	Name         string            `json:"name"`
+	Domains      []string          `json:"domains"`
+	Upstreams    []string          `json:"upstreams"`
+	TLSMode      string            `json:"tls_mode"` // auto | internal | off | custom
+	CertID       *int64            `json:"cert_id,omitempty"`
+	Enabled      bool              `json:"enabled"`
+	WAFEnabled   bool              `json:"waf_enabled"`
+	WAFMode      string            `json:"waf_mode"` // blocking | detection
+	Headers      map[string]string `json:"headers"`
+	ProxyHeaders map[string]string `json:"proxy_headers"` // reverse_proxy header_up
+	Notes        string            `json:"notes"`
+	SortOrder    int               `json:"sort_order"`
+	CreatedAt    string            `json:"created_at"`
+	UpdatedAt    string            `json:"updated_at"`
 }
 
 // User is the single GUI admin account.
@@ -101,6 +102,7 @@ CREATE TABLE IF NOT EXISTS vhosts (
 	waf_enabled INTEGER NOT NULL DEFAULT 0,
 	waf_mode TEXT NOT NULL DEFAULT 'blocking',
 	headers_json TEXT NOT NULL DEFAULT '{}',
+	proxy_headers_json TEXT NOT NULL DEFAULT '{}',
 	notes TEXT NOT NULL DEFAULT '',
 	sort_order INTEGER NOT NULL DEFAULT 0,
 	created_at TEXT NOT NULL,
@@ -152,6 +154,9 @@ func Open(path string) (*Store, error) {
 	// Columns added after the first release (existing DBs need ALTER).
 	if err := ensureColumn(db, "vhosts", "cert_id", "INTEGER"); err != nil {
 		return nil, fmt.Errorf("migrate cert_id column: %w", err)
+	}
+	if err := ensureColumn(db, "vhosts", "proxy_headers_json", "TEXT NOT NULL DEFAULT '{}'"); err != nil {
+		return nil, fmt.Errorf("migrate proxy_headers_json column: %w", err)
 	}
 	// Any job left "running" from a previous process was interrupted.
 	if _, err := db.Exec(`UPDATE jobs SET status='failed', error='interrupted by restart', finished_at=? WHERE status='running'`, now()); err != nil {
@@ -279,14 +284,14 @@ func (s *Store) DeleteSession(token string) error {
 
 // ---------- vhosts ----------
 
-const vhostCols = `id, name, domains_json, upstreams_json, tls_mode, enabled, waf_enabled, waf_mode, headers_json, notes, sort_order, created_at, updated_at, cert_id`
+const vhostCols = `id, name, domains_json, upstreams_json, tls_mode, enabled, waf_enabled, waf_mode, headers_json, proxy_headers_json, notes, sort_order, created_at, updated_at, cert_id`
 
 func scanVHost(row interface{ Scan(...any) error }) (*VHost, error) {
 	v := &VHost{}
-	var domainsJSON, upstreamsJSON, headersJSON string
+	var domainsJSON, upstreamsJSON, headersJSON, proxyHeadersJSON string
 	var enabled, wafEnabled int
 	var certID sql.NullInt64
-	err := row.Scan(&v.ID, &v.Name, &domainsJSON, &upstreamsJSON, &v.TLSMode, &enabled, &wafEnabled, &v.WAFMode, &headersJSON, &v.Notes, &v.SortOrder, &v.CreatedAt, &v.UpdatedAt, &certID)
+	err := row.Scan(&v.ID, &v.Name, &domainsJSON, &upstreamsJSON, &v.TLSMode, &enabled, &wafEnabled, &v.WAFMode, &headersJSON, &proxyHeadersJSON, &v.Notes, &v.SortOrder, &v.CreatedAt, &v.UpdatedAt, &certID)
 	if err != nil {
 		return nil, err
 	}
@@ -297,6 +302,7 @@ func scanVHost(row interface{ Scan(...any) error }) (*VHost, error) {
 	_ = json.Unmarshal([]byte(domainsJSON), &v.Domains)
 	_ = json.Unmarshal([]byte(upstreamsJSON), &v.Upstreams)
 	_ = json.Unmarshal([]byte(headersJSON), &v.Headers)
+	_ = json.Unmarshal([]byte(proxyHeadersJSON), &v.ProxyHeaders)
 	v.Enabled = enabled != 0
 	v.WAFEnabled = wafEnabled != 0
 	if v.Domains == nil {
@@ -307,6 +313,9 @@ func scanVHost(row interface{ Scan(...any) error }) (*VHost, error) {
 	}
 	if v.Headers == nil {
 		v.Headers = map[string]string{}
+	}
+	if v.ProxyHeaders == nil {
+		v.ProxyHeaders = map[string]string{}
 	}
 	return v, nil
 }
@@ -350,9 +359,9 @@ func (s *Store) GetVHost(id int64) (*VHost, error) {
 func (s *Store) CreateVHost(v *VHost) (*VHost, error) {
 	ts := now()
 	v.CreatedAt, v.UpdatedAt = ts, ts
-	res, err := s.db.Exec(`INSERT INTO vhosts(name, domains_json, upstreams_json, tls_mode, enabled, waf_enabled, waf_mode, headers_json, notes, sort_order, created_at, updated_at, cert_id)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		v.Name, toJSON(v.Domains), toJSON(v.Upstreams), v.TLSMode, boolToInt(v.Enabled), boolToInt(v.WAFEnabled), v.WAFMode, toJSON(v.Headers), v.Notes, v.SortOrder, ts, ts, nullInt64(v.CertID))
+	res, err := s.db.Exec(`INSERT INTO vhosts(name, domains_json, upstreams_json, tls_mode, enabled, waf_enabled, waf_mode, headers_json, proxy_headers_json, notes, sort_order, created_at, updated_at, cert_id)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		v.Name, toJSON(v.Domains), toJSON(v.Upstreams), v.TLSMode, boolToInt(v.Enabled), boolToInt(v.WAFEnabled), v.WAFMode, toJSON(v.Headers), toJSON(v.ProxyHeaders), v.Notes, v.SortOrder, ts, ts, nullInt64(v.CertID))
 	if err != nil {
 		return nil, err
 	}
@@ -362,8 +371,8 @@ func (s *Store) CreateVHost(v *VHost) (*VHost, error) {
 
 func (s *Store) UpdateVHost(v *VHost) (*VHost, error) {
 	v.UpdatedAt = now()
-	_, err := s.db.Exec(`UPDATE vhosts SET name=?, domains_json=?, upstreams_json=?, tls_mode=?, enabled=?, waf_enabled=?, waf_mode=?, headers_json=?, notes=?, sort_order=?, updated_at=?, cert_id=? WHERE id=?`,
-		v.Name, toJSON(v.Domains), toJSON(v.Upstreams), v.TLSMode, boolToInt(v.Enabled), boolToInt(v.WAFEnabled), v.WAFMode, toJSON(v.Headers), v.Notes, v.SortOrder, v.UpdatedAt, nullInt64(v.CertID), v.ID)
+	_, err := s.db.Exec(`UPDATE vhosts SET name=?, domains_json=?, upstreams_json=?, tls_mode=?, enabled=?, waf_enabled=?, waf_mode=?, headers_json=?, proxy_headers_json=?, notes=?, sort_order=?, updated_at=?, cert_id=? WHERE id=?`,
+		v.Name, toJSON(v.Domains), toJSON(v.Upstreams), v.TLSMode, boolToInt(v.Enabled), boolToInt(v.WAFEnabled), v.WAFMode, toJSON(v.Headers), toJSON(v.ProxyHeaders), v.Notes, v.SortOrder, v.UpdatedAt, nullInt64(v.CertID), v.ID)
 	if err != nil {
 		return nil, err
 	}

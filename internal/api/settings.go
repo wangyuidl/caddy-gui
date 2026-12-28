@@ -1,6 +1,8 @@
 package api
 
 import (
+	"fmt"
+	"net"
 	"net/http"
 	"strings"
 
@@ -11,6 +13,22 @@ type settingsReq struct {
 	TLSEmail       *string `json:"tls_email"`
 	AdminDomain    *string `json:"admin_domain"`
 	AdminBasicAuth *bool   `json:"admin_basic_auth"`
+	TrustedProxies *string `json:"trusted_proxies"`
+}
+
+// parseTrustedProxies normalizes a whitespace/comma separated list of IPs or
+// CIDRs for the global servers.trusted_proxies option.
+func parseTrustedProxies(raw string) (string, error) {
+	fields := strings.Fields(strings.ReplaceAll(raw, ",", " "))
+	if len(fields) > 100 {
+		return "", fmt.Errorf("too many entries")
+	}
+	for _, f := range fields {
+		if _, _, err := net.ParseCIDR(f); err != nil && net.ParseIP(f) == nil {
+			return "", fmt.Errorf("invalid CIDR or IP %q", f)
+		}
+	}
+	return strings.Join(fields, " "), nil
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +45,15 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "BAD_REQUEST", "invalid JSON")
 		return
+	}
+	trustedNorm := ""
+	if req.TrustedProxies != nil {
+		norm, err := parseTrustedProxies(*req.TrustedProxies)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "VALIDATION", "trusted_proxies: "+err.Error())
+			return
+		}
+		trustedNorm = norm
 	}
 	if req.TLSEmail != nil {
 		if v := strings.TrimSpace(*req.TLSEmail); v != "" && !strings.Contains(v, "@") {
@@ -61,6 +88,9 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 			v = "1"
 		}
 		_ = s.Store.SetSetting("admin_basic_auth", v)
+	}
+	if req.TrustedProxies != nil {
+		_ = s.Store.SetSetting("trusted_proxies", trustedNorm)
 	}
 
 	settings, _ := s.Store.GetAllSettings()

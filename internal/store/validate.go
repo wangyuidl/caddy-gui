@@ -61,6 +61,17 @@ func ValidateVHost(v *VHost) error {
 			return fmt.Errorf("headers: invalid value for %q", k)
 		}
 	}
+	if len(v.ProxyHeaders) > 20 {
+		return fmt.Errorf("proxy_headers: too many headers")
+	}
+	for k, val := range v.ProxyHeaders {
+		if !validHeaderName(k) {
+			return fmt.Errorf("proxy_headers: invalid header name %q", k)
+		}
+		if len(val) > 1024 || !proxyHeaderValueRe.MatchString(val) {
+			return fmt.Errorf("proxy_headers: invalid value for %q", k)
+		}
+	}
 	if strings.ContainsAny(v.Name, "\n{}") || strings.ContainsAny(v.Notes, "\n{}") {
 		return fmt.Errorf("name/notes: invalid characters")
 	}
@@ -70,6 +81,10 @@ func ValidateVHost(v *VHost) error {
 var (
 	labelRe  = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$`)
 	headerRe = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
+	// Reverse-proxy header_up values may contain Caddy placeholders like
+	// {http.request.header.CF-Connecting-IP} but no whitespace, quotes or
+	// braces that could break out of the directive.
+	proxyHeaderValueRe = regexp.MustCompile(`^(?:[A-Za-z0-9._:/\-=]+|\{[A-Za-z0-9._-]+\})+$`)
 )
 
 func validDomain(d string) bool {

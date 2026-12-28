@@ -11,6 +11,7 @@ const emptyForm = {
   waf_enabled: false,
   waf_mode: 'blocking',
   headersText: '',
+  proxyHeadersText: '',
   notes: '',
 };
 
@@ -27,16 +28,25 @@ function toForm(v) {
     headersText: Object.entries(v.headers || {})
       .map(([k, val]) => `${k}: ${val}`)
       .join('\n'),
+    proxyHeadersText: Object.entries(v.proxy_headers || {})
+      .map(([k, val]) => `${k}: ${val}`)
+      .join('\n'),
     notes: v.notes || '',
   };
 }
 
-function toPayload(f) {
-  const headers = {};
-  for (const line of f.headersText.split('\n')) {
+function parseHeaderLines(text) {
+  const out = {};
+  for (const line of text.split('\n')) {
     const idx = line.indexOf(':');
-    if (idx > 0) headers[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+    if (idx > 0) out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
   }
+  return out;
+}
+
+function toPayload(f) {
+  const headers = parseHeaderLines(f.headersText);
+  const proxy_headers = parseHeaderLines(f.proxyHeadersText);
   return {
     name: f.name.trim(),
     domains: f.domainsText.split(/[\n,]/).map((s) => s.trim()).filter(Boolean),
@@ -47,6 +57,7 @@ function toPayload(f) {
     waf_enabled: f.waf_enabled,
     waf_mode: f.waf_mode,
     headers,
+    proxy_headers,
     notes: f.notes.trim(),
   };
 }
@@ -169,6 +180,7 @@ export default function VHosts() {
           waf_enabled: v.waf_enabled,
           waf_mode: v.waf_mode,
           headers: v.headers || {},
+          proxy_headers: v.proxy_headers || {},
           notes: v.notes || '',
         },
       });
@@ -267,6 +279,17 @@ export default function VHosts() {
           <div className="field">
             <label>Extra response headers (one per line, "Name: value")</label>
             <textarea value={form.headersText} onChange={(e) => setForm({ ...form, headersText: e.target.value })} placeholder="X-Frame-Options: DENY" />
+          </div>
+          <div className="field">
+            <label>Upstream request headers — reverse_proxy header_up (one per line, "Name: value")</label>
+            <textarea
+              value={form.proxyHeadersText}
+              onChange={(e) => setForm({ ...form, proxyHeadersText: e.target.value })}
+              placeholder={'X-Forwarded-Proto: https\nX-Forwarded-For: {http.request.header.CF-Connecting-IP}'}
+            />
+            <div className="hint">
+              Sent to the upstream. Caddy placeholders like {'{http.request.header.CF-Connecting-IP}'} are allowed; no spaces in values.
+            </div>
           </div>
           <div className="field">
             <label>Notes</label>

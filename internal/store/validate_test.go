@@ -31,6 +31,10 @@ func TestValidateVHost(t *testing.T) {
 		{"bad waf mode", func(v *VHost) { v.WAFMode = "annoying" }},
 		{"bad header name", func(v *VHost) { v.Headers = map[string]string{"Bad Header": "x"} }},
 		{"header value brace", func(v *VHost) { v.Headers = map[string]string{"X-Test": "a}b"} }},
+		{"bad proxy header name", func(v *VHost) { v.ProxyHeaders = map[string]string{"Bad Header": "x"} }},
+		{"proxy header value space", func(v *VHost) { v.ProxyHeaders = map[string]string{"X-Test": "a b"} }},
+		{"proxy header value injection", func(v *VHost) { v.ProxyHeaders = map[string]string{"X-Test": "a}b"} }},
+		{"proxy header value newline", func(v *VHost) { v.ProxyHeaders = map[string]string{"X-Test": "a\nb"} }},
 	}
 	for _, tc := range cases {
 		v := valid()
@@ -62,5 +66,15 @@ func TestValidateVHost(t *testing.T) {
 	v.Upstreams = []string{"app:3000"}
 	if err := ValidateVHost(v); err != nil {
 		t.Errorf("wildcard/localhost rejected: %v", err)
+	}
+
+	// reverse_proxy header_up supports Caddy placeholders
+	v = valid()
+	v.ProxyHeaders = map[string]string{
+		"X-Forwarded-Proto": "https",
+		"X-Forwarded-For":   "{http.request.header.CF-Connecting-IP}",
+	}
+	if err := ValidateVHost(v); err != nil {
+		t.Errorf("proxy header placeholder rejected: %v", err)
 	}
 }

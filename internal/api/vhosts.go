@@ -57,6 +57,7 @@ func (s *Server) renderAndApply(ctx context.Context) error {
 		BindAddr:       s.Cfg.Addr,
 		AdminDomain:    settings["admin_domain"],
 		AdminBasicAuth: settings["admin_basic_auth"] != "0",
+		TrustedProxies: strings.Fields(settings["trusted_proxies"]),
 	}
 	if in.AdminDomain != "" {
 		if user, err := s.Store.FirstUser(); err == nil {
@@ -104,6 +105,9 @@ func normalizeVHost(v *store.VHost) {
 	}
 	if v.Headers == nil {
 		v.Headers = map[string]string{}
+	}
+	if v.ProxyHeaders == nil {
+		v.ProxyHeaders = map[string]string{}
 	}
 	if v.Domains == nil {
 		v.Domains = []string{}
