@@ -13,24 +13,6 @@ import (
 	"caddy-gui/internal/jobs"
 )
 
-func (s *Server) status(w http.ResponseWriter, r *http.Request) {
-	det := s.Sys.Detect(r.Context())
-	vhosts, _ := s.Store.ListVHosts()
-	counts := map[string]int{"total": len(vhosts), "enabled": 0, "waf": 0}
-	for _, v := range vhosts {
-		if v.Enabled {
-			counts["enabled"]++
-		}
-		if v.WAFEnabled {
-			counts["waf"]++
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"caddy":  det,
-		"vhosts": counts,
-	})
-}
-
 func (s *Server) serviceStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"caddy": s.Sys.Detect(r.Context())})
 }

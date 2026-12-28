@@ -27,7 +27,7 @@ One static Go binary (React UI embedded), one SQLite database, one systemd servi
 - **Certificate holder** — store third-party certificates (e.g. Cloudflare Origin CA, commercial certs, wildcards) by pasting PEM or referencing files on disk; parse SANs/issuer/expiry, reuse one cert across many vhosts, deletion blocked while in use.
 - **Install & upgrade Caddy from the UI** — apt repository on Debian/Ubuntu, generic binary + systemd unit everywhere else; upgrades validate the config with the new binary and roll back automatically on failure.
 - **Coraza WAF** — per-vhost toggle (Blocking/DetectionOnly) with OWASP CRS. Builds a custom Caddy binary with xcaddy as a background job (streaming logs), swaps it in with backup/rollback.
-- **Logs & status** — service health, version, plugin detection, journal tail (snapshot + live stream), per-vhost access logs.
+- **Logs, status & dashboard** — service health, version, plugin detection, journal tail (snapshot + live stream), per-vhost access logs, plus a dashboard with host/process metrics (CPU, RAM, disk, uptime, Caddy PID/RSS) and current configuration summaries for vhosts/TLS/WAF, certificates, settings and runtime paths.
 - **Admin domain** — let Caddy itself proxy the GUI over HTTPS with Basic Auth, so after bootstrap you never need SSH for routine work.
 - **One-command installer** — checksum-verified release install (or local binary), idempotent upgrades with binary backup, env-file configuration, and an auto-generated admin account on first install.
 
@@ -58,7 +58,7 @@ the GUI can install it afterwards.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wangyuidl/caddy-gui/main/scripts/install.sh \
-  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v0.2.0 bash
+  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v0.2.1 bash
 ```
 
 **From a locally built binary:**
@@ -82,7 +82,7 @@ upgrade the Caddy binary with:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wangyuidl/caddy-gui/main/scripts/install-waf.sh \
-  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v0.2.0 bash
+  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v0.2.1 bash
 ```
 
 The script verifies `checksums.txt`, confirms the Coraza module, runs `caddy validate`
@@ -228,8 +228,8 @@ without publishing a release.
 ### Cutting a release (maintainers)
 
 ```bash
-git tag v0.2.0
-git push origin v0.2.0   # CI builds GUI + WAF tarballs (amd64/arm64) + checksums.txt
+git tag v0.2.1
+git push origin v0.2.1   # CI builds GUI + WAF tarballs (amd64/arm64) + checksums.txt
 ```
 
 ## Troubleshooting
