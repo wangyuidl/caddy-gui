@@ -64,30 +64,57 @@ func parseCertInfo(certPEM, keyPEM []byte) (*certInfo, error) {
 	}, nil
 }
 
-// writeUploadedKey materializes cert/key files under CertDir with permissions
-// the caddy service user can read (key: group-readable by "caddy" if present).
+// ensureCertDirAccess makes CertDir and its ancestors traversable by the
+// "caddy" group while keeping them closed to everyone else. Without this the
+// caddy service (running as user caddy) fails to load custom certificates
+// when /var/lib/caddy-gui is created root-only (0700).
+func ensureCertDirAccess(dir string, gid int) {
+	_ = os.Chown(dir, -1, gid)
+	_ = os.Chmod(dir, 0o750)
+	for parent := filepath.Dir(filepath.Clean(dir)); parent != "/" && parent != "." && parent != ""; parent = filepath.Dir(parent) {
+		info, err := os.Stat(parent)
+		if err != nil {
+			return
+		}
+		perm := info.Mode().Perm()
+		if perm&0o001 != 0 {
+			// Already searchable by other users (e.g. /var/lib); nothing to do.
+			return
+		}
+		_ = os.Chown(parent, -1, gid)
+		_ = os.Chmod(parent, perm|0o010)
+	}
+}
+
+// writeUploadedFiles materializes cert/key files under CertDir with
+// permissions the caddy service user can read (key: group-readable by "caddy"
+// if present).
 func (s *Server) writeUploadedFiles(id int64, certPEM, keyPEM []byte) (certPath, keyPath string, err error) {
-	if err := os.MkdirAll(s.Cfg.CertDir, 0o755); err != nil {
+	if err := os.MkdirAll(s.Cfg.CertDir, 0o750); err != nil {
 		return "", "", err
+	}
+	caddyGID := -1
+	if u, uerr := osuser.Lookup("caddy"); uerr == nil {
+		if gid, gerr := strconv.Atoi(u.Gid); gerr == nil {
+			caddyGID = gid
+			ensureCertDirAccess(s.Cfg.CertDir, gid)
+		}
 	}
 	certPath = filepath.Join(s.Cfg.CertDir, fmt.Sprintf("%d.crt", id))
 	keyPath = filepath.Join(s.Cfg.CertDir, fmt.Sprintf("%d.key", id))
 	if err := os.WriteFile(certPath, certPEM, 0o644); err != nil {
 		return "", "", err
 	}
-	keyMode := os.FileMode(0o600)
-	if err := os.WriteFile(keyPath, keyPEM, keyMode); err != nil {
+	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
 		return "", "", err
 	}
 	// chown AFTER writing the files: chowning a not-yet-created key file is
 	// a no-op and leaves it root:root 0640, unreadable by the caddy user.
-	if u, uerr := osuser.Lookup("caddy"); uerr == nil {
-		if gid, gerr := strconv.Atoi(u.Gid); gerr == nil {
-			_ = os.Chown(certPath, -1, gid)
-			_ = os.Chown(keyPath, -1, gid)
-			keyMode = 0o640
-			_ = os.Chmod(keyPath, keyMode)
-		}
+	if caddyGID >= 0 {
+		_ = os.Chown(certPath, -1, caddyGID)
+		_ = os.Chown(keyPath, -1, caddyGID)
+		_ = os.Chmod(certPath, 0o644)
+		_ = os.Chmod(keyPath, 0o640)
 	}
 	return certPath, keyPath, nil
 }

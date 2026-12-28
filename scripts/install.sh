@@ -85,6 +85,17 @@ log "Installed $DEST"
 
 # --- directories and environment config (never overwrite an existing env file) ---
 mkdir -p /var/lib/caddy-gui/certs /etc/caddy-gui
+chmod 0600 /var/lib/caddy-gui/caddy-gui.db 2>/dev/null || true
+# Caddy runs as user "caddy" and must be able to traverse the data directory
+# and read uploaded certificate/key files (group-readable), while the GUI DB
+# and admin credentials stay root-only.
+if id caddy >/dev/null 2>&1; then
+  chgrp caddy /var/lib/caddy-gui /var/lib/caddy-gui/certs 2>/dev/null || true
+  chmod 0710 /var/lib/caddy-gui 2>/dev/null || true
+  chmod 0750 /var/lib/caddy-gui/certs 2>/dev/null || true
+  find /var/lib/caddy-gui/certs -maxdepth 1 -type f -name '*.key' -exec chgrp caddy {} + -exec chmod 0640 {} + 2>/dev/null || true
+  find /var/lib/caddy-gui/certs -maxdepth 1 -type f -name '*.crt' -exec chgrp caddy {} + -exec chmod 0644 {} + 2>/dev/null || true
+fi
 ENV_FILE=/etc/caddy-gui/caddy-gui.env
 if [ ! -f "$ENV_FILE" ]; then
   cat > "$ENV_FILE" <<'EOF'
