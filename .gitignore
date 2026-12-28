@@ -10,6 +10,12 @@ web/dist/
 # Local planning/design documents
 docs/
 
+# Local migration workspace
+/migrate/
+
+# Local agent instructions (contains environment-specific details)
+/AGENTS.md
+
 # Runtime data (local dev)
 /data/
 *.db
