@@ -191,8 +191,19 @@ auto-generated admin account; it is read by `scripts/install.sh`, not by the ser
 
 ## Backup & restore
 
-Everything stateful lives in three places — back these up (they contain password hashes and
-private keys, so protect the backup accordingly):
+Use **Backup** in the GUI:
+- **Download backup (.tar.gz)** exports a consistent SQLite snapshot (vhosts, certificate
+  metadata, settings, admin account — without sessions/job history), uploaded certificate
+  files, and the current Caddyfile snapshot.
+- **Restore from backup** validates the archive (manifest checksums, SQLite integrity,
+  certificate files, Caddyfile render + `caddy validate`) before touching live state. It
+  preserves the current admin account, login sessions and job history, creates an automatic
+  pre-restore backup under `<db dir>/backups/`, and rolls back DB/certs/Caddyfile if applying
+  fails. A confirmation password is required.
+
+Backups contain password hashes and private keys — keep them private. The archive does not
+include the Caddy/caddy-gui binaries, live Caddy auto-TLS data, systemd units or
+`caddy-gui.env`; for a full manual snapshot:
 
 ```bash
 sudo tar czf caddy-gui-backup-$(date +%F).tar.gz \
@@ -200,15 +211,6 @@ sudo tar czf caddy-gui-backup-$(date +%F).tar.gz \
   /var/lib/caddy-gui/certs \
   /etc/caddy/Caddyfile \
   /etc/caddy-gui/caddy-gui.env
-```
-
-Restore on a machine where Caddy GUI + Caddy are already installed:
-
-```bash
-sudo systemctl stop caddy-gui
-sudo tar xzf caddy-gui-backup-YYYY-MM-DD.tar.gz -C /
-sudo systemctl restart caddy-gui
-# then press "Re-apply config" on the Vhosts page (or: systemctl reload caddy)
 ```
 
 ## Development
@@ -275,6 +277,7 @@ main.go                  entrypoint (repo root so go:embed can reach web/dist)
 internal/config/         configuration from flags/env
 internal/store/          SQLite: vhosts, certificates, users, sessions, jobs, settings
 internal/caddyfile/      pure Caddyfile renderer (unit-tested)
+internal/backup/         backup archive build/extract + manifest validation
 internal/sysops/         OS operations: detect, apply+rollback, install/upgrade/build
 internal/jobs/           background jobs with SSE log streaming
 internal/auth/           password hashing, tokens

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync/atomic"
 
 	"caddy-gui/internal/config"
 	"caddy-gui/internal/jobs"
@@ -25,6 +26,7 @@ type Server struct {
 
 	loginLimiter    *attemptLimiter
 	passwordLimiter *attemptLimiter
+	restoring       atomic.Bool
 }
 
 // NewServer creates a Server with all routes registered.
@@ -89,6 +91,9 @@ func (s *Server) Handler(static http.Handler) http.Handler {
 	mux.Handle("PUT /api/settings", s.requireAuth(http.HandlerFunc(s.updateSettings)))
 	mux.Handle("POST /api/settings/trusted-proxies/update", s.requireAuth(http.HandlerFunc(s.updateTrustedProxiesFromCloudflare)))
 
+	mux.Handle("GET /api/backup/download", s.requireAuth(http.HandlerFunc(s.downloadBackup)))
+	mux.Handle("POST /api/backup/restore", s.requireAuth(http.HandlerFunc(s.restoreBackup)))
+
 	mux.Handle("/", static)
 	return mux
 }
@@ -132,6 +137,10 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if s.restoring.Load() {
+				writeError(w, http.StatusConflict, "MAINTENANCE", "a restore is in progress; try again when it finishes")
+				return
+			}
 			if r.Header.Get("X-CSRF-Token") != sess.CSRFToken {
 				writeError(w, http.StatusForbidden, "CSRF", "missing or invalid CSRF token")
 				return

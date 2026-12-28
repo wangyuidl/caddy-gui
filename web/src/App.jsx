@@ -5,6 +5,7 @@ import VHosts from './pages/VHosts';
 import Certificates from './pages/Certificates';
 import Service from './pages/Service';
 import Logs from './pages/Logs';
+import Backup from './pages/Backup';
 import Settings from './pages/Settings';
 
 const TABS = [
@@ -13,6 +14,7 @@ const TABS = [
   { id: 'certificates', label: 'Certificates' },
   { id: 'service', label: 'Service' },
   { id: 'logs', label: 'Logs' },
+  { id: 'backup', label: 'Backup' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -149,6 +151,7 @@ export default function App() {
         {page === 'certificates' && <Certificates />}
         {page === 'service' && <Service />}
         {page === 'logs' && <Logs />}
+        {page === 'backup' && <Backup />}
         {page === 'settings' && <Settings />}
       </main>
     </div>

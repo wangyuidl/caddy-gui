@@ -10,12 +10,13 @@ import (
 	"caddy-gui/internal/store"
 )
 
-// renderAndApply regenerates the Caddyfile from the DB and pushes it through
-// the safe apply pipeline (validate → backup → rename → reload).
-func (s *Server) renderAndApply(ctx context.Context) error {
-	vhosts, err := s.Store.ListVHosts()
+// renderCaddyfile builds the Caddyfile from the given store state. The admin
+// account is passed separately because restore preserves the current account
+// even though vhosts/certs/settings may come from a backup.
+func (s *Server) renderCaddyfile(ctx context.Context, st *store.Store, adminUser *store.User) (string, error) {
+	vhosts, err := st.ListVHosts()
 	if err != nil {
-		return err
+		return "", err
 	}
 	// Guard: refuse to render WAF blocks the current binary cannot handle.
 	needsWAF := false
@@ -27,12 +28,15 @@ func (s *Server) renderAndApply(ctx context.Context) error {
 	if needsWAF {
 		det := s.Sys.Detect(ctx)
 		if !det.HasCoraza {
-			return fmt.Errorf("WAF_PLUGIN_MISSING: enabled vhosts use Coraza but the Caddy binary was not built with it; run the WAF build first (Service page)")
+			return "", fmt.Errorf("WAF_PLUGIN_MISSING: enabled vhosts use Coraza but the Caddy binary was not built with it; run the WAF build first (Service page)")
 		}
 	}
 
 	// Custom-TLS certificates referenced by vhosts must exist.
-	certList, _ := s.Store.ListCertificates()
+	certList, err := st.ListCertificates()
+	if err != nil {
+		return "", err
+	}
 	certMap := map[int64]*store.Certificate{}
 	for _, c := range certList {
 		certMap[c.ID] = c
@@ -40,15 +44,18 @@ func (s *Server) renderAndApply(ctx context.Context) error {
 	for _, v := range vhosts {
 		if v.Enabled && v.TLSMode == "custom" {
 			if v.CertID == nil {
-				return fmt.Errorf("vhost %d: tls_mode=custom but no certificate assigned", v.ID)
+				return "", fmt.Errorf("vhost %d: tls_mode=custom but no certificate assigned", v.ID)
 			}
 			if _, ok := certMap[*v.CertID]; !ok {
-				return fmt.Errorf("vhost %d: certificate #%d not found", v.ID, *v.CertID)
+				return "", fmt.Errorf("vhost %d: certificate #%d not found", v.ID, *v.CertID)
 			}
 		}
 	}
 
-	settings, _ := s.Store.GetAllSettings()
+	settings, err := st.GetAllSettings()
+	if err != nil {
+		return "", err
+	}
 	in := caddyfile.Input{
 		Certs:          certMap,
 		VHosts:         vhosts,
@@ -59,13 +66,21 @@ func (s *Server) renderAndApply(ctx context.Context) error {
 		AdminBasicAuth: settings["admin_basic_auth"] != "0",
 		TrustedProxies: effectiveTrustedProxies(settings["trusted_proxies_manual"], settings["trusted_proxies_auto"]),
 	}
-	if in.AdminDomain != "" {
-		if user, err := s.Store.FirstUser(); err == nil {
-			in.AdminUser = user.Username
-			in.AdminHash = user.PasswordHash
-		}
+	if in.AdminDomain != "" && adminUser != nil {
+		in.AdminUser = adminUser.Username
+		in.AdminHash = adminUser.PasswordHash
 	}
-	rendered := caddyfile.Render(in)
+	return caddyfile.Render(in), nil
+}
+
+// renderAndApply regenerates the Caddyfile from the DB and pushes it through
+// the safe apply pipeline (validate → backup → rename → reload).
+func (s *Server) renderAndApply(ctx context.Context) error {
+	adminUser, _ := s.Store.FirstUser()
+	rendered, err := s.renderCaddyfile(ctx, s.Store, adminUser)
+	if err != nil {
+		return err
+	}
 	return s.Sys.Apply(ctx, rendered)
 }
 

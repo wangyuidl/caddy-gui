@@ -211,6 +211,36 @@ func (s *Sys) ensureLogDir() error {
 	return nil
 }
 
+// ValidateConfig validates rendered Caddyfile content with the configured
+// Caddy binary without touching the live Caddyfile.
+func (s *Sys) ValidateConfig(ctx context.Context, rendered string) error {
+	if s.Cfg.SkipValidate {
+		return nil
+	}
+	tmp, err := os.CreateTemp("", "caddy-gui-validate-*.caddyfile")
+	if err != nil {
+		return fmt.Errorf("create temp caddyfile: %w", err)
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.WriteString(rendered); err != nil {
+		tmp.Close()
+		return fmt.Errorf("write temp caddyfile: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	bin, ok := LookPath(s.Cfg.CaddyBin)
+	if !ok {
+		return fmt.Errorf("caddy binary %q not found in PATH; cannot validate config", s.Cfg.CaddyBin)
+	}
+	out, err := s.Runner.Run(ctx, bin, "validate", "--config", tmpPath, "--adapter", "caddyfile")
+	if err != nil {
+		return fmt.Errorf("caddy validate failed:\n%s", strings.TrimSpace(out))
+	}
+	return nil
+}
+
 // Apply writes rendered Caddyfile content through the safe pipeline:
 // validate on a temp file → backup current → atomic rename → reload →
 // rollback to backup if reload fails.
