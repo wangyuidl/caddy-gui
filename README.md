@@ -58,7 +58,7 @@ the GUI can install it afterwards.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wangyuidl/caddy-gui/main/scripts/install.sh \
-  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v0.1.0 bash
+  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v0.2.0 bash
 ```
 
 **From a locally built binary:**
@@ -73,6 +73,23 @@ the service before printing next steps. On a fresh install it also **generates a
 account** (username `admin`, override with `CADDY_GUI_ADMIN_USER`): the password is printed
 once during installation and stored root-only in `/var/lib/caddy-gui/admin-credentials.txt` —
 sign in, change it in Settings, then delete that file.
+
+### Prebuilt Caddy with Coraza WAF (recommended for small VPS)
+
+Release assets also include `caddy-waf_linux_<arch>.tar.gz` — Caddy with the Coraza WAF
+plugin built by GitHub Actions, so the server does not need Go or xcaddy. Install or
+upgrade the Caddy binary with:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/wangyuidl/caddy-gui/main/scripts/install-waf.sh \
+  | sudo CADDY_GUI_REPO=wangyuidl/caddy-gui CADDY_GUI_VERSION=v0.2.0 bash
+```
+
+The script verifies `checksums.txt`, confirms the Coraza module, runs `caddy validate`
+against `/etc/caddy/Caddyfile`, backs up the previous binary, restarts Caddy, checks the
+admin API, and rolls back on failure. On a 1 CPU / 1GB RAM VPS prefer this over the
+in-GUI **Service → Build Caddy with Coraza WAF** job, which compiles Caddy with xcaddy
+locally and can saturate CPU/RAM.
 
 ### Manual install from source
 
@@ -202,14 +219,17 @@ make linux      # cross-compile ./caddy-gui-linux-amd64 (ARCH=arm64 supported)
 ```
 
 Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) on
-version tags: pushing `v*` publishes `caddy-gui_linux_<arch>.tar.gz` assets plus a
-`checksums.txt` (the format `scripts/install.sh` verifies).
+version tags: pushing `v*` publishes `caddy-gui_linux_<arch>.tar.gz`,
+`caddy-waf_linux_<arch>.tar.gz` (Caddy + Coraza WAF, versions pinned in the workflow) and a
+combined `checksums.txt` verified by both `scripts/install.sh` and `scripts/install-waf.sh`.
+The workflow can also be run manually (`workflow_dispatch`) to test-build the artifacts
+without publishing a release.
 
 ### Cutting a release (maintainers)
 
 ```bash
-git tag v0.1.0
-git push origin v0.1.0   # CI builds amd64/arm64 tarballs + checksums.txt
+git tag v0.2.0
+git push origin v0.2.0   # CI builds GUI + WAF tarballs (amd64/arm64) + checksums.txt
 ```
 
 ## Troubleshooting
@@ -223,8 +243,10 @@ git push origin v0.1.0   # CI builds amd64/arm64 tarballs + checksums.txt
   certificate/log paths — the `caddy` service user must be able to read them).
 - **Let's Encrypt fails in LAN/dev:** ACME needs a public domain; use TLS mode *Internal*
   or *Off* there.
-- **WAF build fails:** read the job log on the Service page; the previous binary stays
-  active. Watch RAM on small instances (xcaddy linking can be memory-hungry).
+- **WAF build fails or the VPS becomes unresponsive:** read the job log on the Service
+  page; the previous binary stays active. xcaddy linking is very CPU/RAM hungry — on a
+  1 CPU / 1GB RAM VPS use the prebuilt `scripts/install-waf.sh` release flow above
+  instead of building in the GUI.
 - **Lost the admin password (and deleted the credentials file):** as root, stop the service,
   delete the user + sessions from the database, restart, and re-run the installer — it will
   generate a fresh admin account. Back up the DB first (see [Backup & restore](#backup--restore));
